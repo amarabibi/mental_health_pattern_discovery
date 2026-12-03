@@ -1,0 +1,36 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+.ipynb_checkpoints/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.env
+.env.*
+!.env.example
+
+# Sensitive/local data: never commit participant-level files
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+
+# Local artifacts
+*.csv
+*.xlsx
+*.xls
+*.parquet
+*.sqlite
+*.db
+*.pkl
+*.joblib
+*.pt
+*.pth
+*.h5
+*.onnx
+outputs/
+reports/generated/
