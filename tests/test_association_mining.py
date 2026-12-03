@@ -34,3 +34,15 @@ def test_run_excludes_dass_and_pwb_from_transactions():
     assert result["algorithm_count_mismatches"] == []
     assert all("DASS" not in str(rule) and "PWB" not in str(rule)
                for rule in result["association_rules"])
+def test_fp_growth_respects_max_len():
+    tx = toy_transactions()
+
+    expected = apriori(tx, 0.25, max_len=2)
+    actual = fp_growth(tx, 0.25, max_len=2)
+
+    assert actual == expected
+
+    assert all(
+        len(itemset) <= 2
+        for itemset in actual
+    )

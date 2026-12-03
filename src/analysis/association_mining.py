@@ -77,67 +77,175 @@ class _FPNode:
         self.children, self.link = {}, None
 
 
-def _fp_tree(transactions, min_count):
-    frequency = Counter(item for transaction in transactions for item in transaction)
-    frequency = {item: count for item, count in frequency.items() if count >= min_count}
+def _fp_tree(weighted_transactions, min_count):
+    """Build an FP-tree using weighted transactions."""
+
+    frequency = Counter()
+
+    for transaction, weight in weighted_transactions:
+        if weight <= 0:
+            continue
+
+        for item in transaction:
+            frequency[item] += weight
+
+    frequency = {
+        item: count
+        for item, count in frequency.items()
+        if count >= min_count
+    }
+
     if not frequency:
         return None, {}
-    header = {item: [count, None] for item, count in frequency.items()}
+
+    # Header: [support_count, first_node, last_node]
+    header = {
+        item: [count, None, None]
+        for item, count in frequency.items()
+    }
+
     root = _FPNode(None, None)
-    for transaction in transactions:
-        ordered = sorted((x for x in transaction if x in frequency),
-                         key=lambda x: (-frequency[x], x))
+
+    for transaction, weight in weighted_transactions:
+
+        if weight <= 0:
+            continue
+
+        ordered = sorted(
+            (item for item in transaction if item in frequency),
+            key=lambda item: (-frequency[item], item)
+        )
+
         node = root
+
         for item in ordered:
+
             child = node.children.get(item)
+
             if child is None:
+
                 child = _FPNode(item, node)
                 node.children[item] = child
+
                 if header[item][1] is None:
                     header[item][1] = child
                 else:
-                    link = header[item][1]
-                    while link.link is not None:
-                        link = link.link
-                    link.link = child
-            child.count += 1
+                    header[item][2].link = child
+
+                header[item][2] = child
+
+            child.count += weight
             node = child
+
     return root, header
 
 
 def _conditional_patterns(node):
-    path, parent = [], node.parent
+    path = []
+    parent = node.parent
+
     while parent is not None and parent.item is not None:
         path.append(parent.item)
         parent = parent.parent
+
     return [(frozenset(path), node.count)] if path else []
 
 
-def _mine_tree(header, min_count, suffix, output):
-    for item, (support_count, first) in sorted(header.items(), key=lambda x: (x[1][0], x[0])):
+def _mine_tree(header, min_count, suffix, output, max_len):
+    """Mine frequent patterns without exceeding max_len."""
+
+    if len(suffix) >= max_len:
+        return
+
+    for item, (support_count, first, _) in sorted(
+        header.items(),
+        key=lambda x: (x[1][0], x[0])
+    ):
+
+        if item in suffix:
+            continue
+
         pattern = suffix | frozenset([item])
+
+        if len(pattern) > max_len:
+            continue
+
         output[pattern] = support_count
+
         conditional = []
         node = first
+
         while node is not None:
             conditional.extend(_conditional_patterns(node))
             node = node.link
-        conditional_transactions = []
-        for path, count in conditional:
-            conditional_transactions.extend([path] * count)
-        _, conditional_header = _fp_tree(conditional_transactions, min_count)
+
+        # Keep conditional paths weighted instead of expanding
+        # them into repeated transaction lists.
+        conditional_transactions = [
+            (path, count)
+            for path, count in conditional
+            if path and count > 0
+        ]
+
+        if not conditional_transactions:
+            continue
+
+        _, conditional_header = _fp_tree(
+            conditional_transactions,
+            min_count
+        )
+
         if conditional_header:
-            _mine_tree(conditional_header, min_count, pattern, output)
+            _mine_tree(
+                conditional_header,
+                min_count,
+                pattern,
+                output,
+                max_len
+            )
 
 
-def fp_growth(transactions: list[frozenset[str]], min_support: float) -> dict[frozenset[str], int]:
+def fp_growth(
+    transactions: list[frozenset[str]],
+    min_support: float,
+    max_len: int = 3
+) -> dict[frozenset[str], int]:
+
     if not transactions or not 0 < min_support <= 1:
-        raise ValueError("Transactions must be non-empty and min_support in (0, 1].")
-    min_count = max(1, int(min_support * len(transactions) + 0.999999))
-    _, header = _fp_tree(transactions, min_count)
+        raise ValueError(
+            "Transactions must be non-empty and min_support in (0, 1]."
+        )
+
+    if not isinstance(max_len, int) or max_len < 1:
+        raise ValueError("max_len must be a positive integer.")
+
+    min_count = max(
+        1,
+        int(min_support * len(transactions) + 0.999999)
+    )
+
+    # Original observations have weight one.
+    weighted_transactions = [
+        (transaction, 1)
+        for transaction in transactions
+    ]
+
+    _, header = _fp_tree(
+        weighted_transactions,
+        min_count
+    )
+
     output = {}
+
     if header:
-        _mine_tree(header, min_count, frozenset(), output)
+        _mine_tree(
+            header,
+            min_count,
+            frozenset(),
+            output,
+            max_len
+        )
+
     return output
 
 
@@ -195,9 +303,13 @@ def generate_rules(transactions, frequent, min_confidence=0.5):
 def run(frame, min_support=0.05, min_confidence=0.5, max_len=3, high_threshold=3):
     transactions = prepare_transactions(frame, high_threshold)
     apriori_counts = apriori(transactions, min_support, max_len)
-    fp_counts = fp_growth(transactions, min_support)
+    fp_counts = fp_growth(
+    transactions,
+    min_support,
+    max_len=max_len
+)
     # Compare matching itemsets up to the requested Apriori maximum length.
-    fp_limited = {s: c for s, c in fp_counts.items() if len(s) <= max_len}
+    fp_limited = fp_counts
     keys = set(apriori_counts) | set(fp_limited)
     mismatches = [
         {"itemset": sorted(s), "apriori_count": apriori_counts.get(s, 0),
