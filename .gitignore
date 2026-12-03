@@ -34,3 +34,4 @@ data/processed/*
 *.onnx
 outputs/
 reports/generated/
+research/evapsi_upna_reference/
